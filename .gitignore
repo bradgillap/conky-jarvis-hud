@@ -1,0 +1,17 @@
+# --- Secrets / local config ---
+.env
+keys.lua
+
+# --- Roo agent workspace ---
+.roo/
+
+# --- Generated preview images ---
+preview*.png
+
+# --- Reference examples ---
+examples/
+
+# --- Editor / OS cruft ---
+*.swp
+*.swo
+.DS_Store

@@ -1,0 +1,19 @@
+-- keys.example.lua — template for keys.lua. API keys are secrets: never put them
+-- in a panel file or in version control. Enable a service by copying this file:
+--     cp keys.example.lua keys.lua
+-- filling in the values, and restarting conky (make stop && make run).
+return {
+    -- OpenWeather "Current Weather" API (free tier). Create a key at
+    -- https://openweathermap.org/api (Home -> API keys). When both values are
+    -- set, the INFO card in conky-left.conf shows OpenWeather instead of wttr.in.
+    openweather_key = nil,      -- 32-character API key
+    openweather_city_id = nil,  -- numeric id from https://openweathermap.org/find
+
+    -- Uptime Kuma: the right panel gets a MONITORS card with one row per
+    -- monitor of the public status page: name, 24h uptime and a heartbeat
+    -- strip of the recent checks. Only the URL is required.
+    uptime_kuma_url = nil,      -- base URL, e.g. 'https://status.example.com'
+    uptime_kuma_slug = nil,     -- status page slug (default 'public')
+    uptime_kuma_group = nil,    -- show only this group's monitors (default: all, max 7)
+    uptime_kuma_key = nil,      -- Settings -> API Keys; not needed for the public page
+}

@@ -1,0 +1,14 @@
+# One extended regex per line. Lines matching these are ignored in stderr.
+# Blank lines and lines starting with '#' are never used as patterns.
+# Add benign warnings discovered during session 3 only, with a dated comment.
+# 2026-06-01 session 3: benign conky startup notices on every run (console + GUI)
+^conky: FOUND:
+^conky: drawing to single buffer
+^conky: drawing to double buffer
+^conky: desktop window
+^conky: window type
+^conky: 'gnome' wayland session
+^conky: received SIGHUP, SIGINT, or SIGTERM to terminate
+# 2026-06-01 session 3: benign GUI run teardown (timeout kill under Xvfb)
+^conky: drawing to created window
+^conky: X IO Error
