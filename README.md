@@ -90,6 +90,24 @@ Uptime Kuma → the MONITORS card disappears.
 Retheming only requires touching `COLORS` in `theme.lua`; changing fonts or sizes means
 re-running the row measurements (see below).
 
+### Adding or removing a mount
+
+The STORAGE card's mounts are defined in two paired places that must stay in sync — the text
+row (label, percent, sizes) and the Cairo meter bar drawn beneath it:
+
+1. [conky-left.conf](conky-left.conf:51) — one `mount('LABEL', '/path', icon)` line per mount
+2. [layout.lua](layout.lua:192) — one `{ kind = 'meter', source = 'fs /path' }` block per mount
+
+The panel window sizes itself to its rows, so any number of mounts works with no pixel editing —
+just keep both lists at the same length, in the same order. Afterwards, run
+`make test && make preview`: [scripts/measure-rows.sh](scripts/measure-rows.sh) verifies the
+bars still land under their labels.
+
+Other machine-specific values live in the same two files: the network interface (`eno1`),
+hwmon sensor names (`k10temp`, the NVMe indexes — see `/sys/class/hwmon`) and the GPU readings
+(`nvidia-smi`, NVIDIA-only). The MONITORS card needs no editing — it skips itself when no
+Uptime Kuma status page is configured.
+
 ## Development
 
 ```sh
