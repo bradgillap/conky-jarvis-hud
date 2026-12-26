@@ -5,8 +5,8 @@ keys.lua
 # --- Roo agent workspace ---
 .roo/
 
-# --- Generated preview images ---
-preview*.png
+# --- Generated preview images (repo root only; docs/ images are tracked) ---
+/preview*.png
 
 # --- Reference examples ---
 examples/
