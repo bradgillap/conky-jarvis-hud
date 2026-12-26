@@ -12,6 +12,9 @@
 # x11-utils (xwininfo).
 set -eu
 
+# Backdrop: "The Iron Man Chronicles" (personal-use fan artwork, rights with their
+# respective owners) — https://hdqwalls.com/the-iron-man-chronicles-wallpaper
+# Any 2560x1440 image works; swap in your own if you fork this setup.
 WALLPAPER=the-iron-man-chronicles-71-2560x1440.jpg
 SCREEN=2560x1440
 SETTLE_SECONDS=8

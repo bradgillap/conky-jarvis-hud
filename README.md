@@ -126,3 +126,12 @@ make preview   # render panels over the wallpaper -> preview*.png (gitignored)
 - [docs/screenshot.png](docs/screenshot.png) is generated inside an isolated Xvfb session from a
   sanitised copy of the configuration: test-net IP addresses (RFC 5737), a fictional hostname and
   static process rows. Regenerate it yourself with `make preview` if you like.
+
+## Credits
+
+- **Wallpaper** — ["The Iron Man Chronicles"](https://hdqwalls.com/the-iron-man-chronicles-wallpaper)
+  via [hdqwalls.com](https://hdqwalls.com), used as the backdrop for the preview render and README
+  screenshot. It is included as a convenience for personal desktop use only; all artwork rights
+  remain with their respective owners (the original artist and Marvel). If you fork or share this
+  setup, swap in your own backdrop — any 2560×1440 image works, see `WALLPAPER` in
+  [scripts/preview.sh](scripts/preview.sh:15).
