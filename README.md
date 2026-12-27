@@ -10,9 +10,8 @@ clock ring, reactor and load-history ribbons are drawn in Cairo ([scripts/hud.lu
 every text row is placed by a measured grid instead of hand-tuned `voffset` spaghetti.
 
 > The screenshot above was rendered offline in Xvfb with placeholder data — RFC 5737 test IPs
-> (`203.0.113.7`, `192.0.2.10`), a fictional hostname and frozen process rows. No real hostnames,
-> addresses or locations are committed to this repository. It predates the reactor and MISSIONS
-> satellites; `make preview` renders the current six-window layout.
+> (`203.0.113.7`, `192.0.2.10`), a fictional hostname and a static task feed. No real hostnames,
+> addresses or task titles are committed to this repository.
 
 ## Windows
 
