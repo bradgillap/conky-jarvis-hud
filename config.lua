@@ -42,8 +42,15 @@ return {
         -- Satellites sit beside a data panel ('left' or 'right' side) and may
         -- stack under another satellite ('below'); a satellite whose 'below'
         -- partner is switched off sits at the top like any other.
+        --
+        -- 'size' scales a dial (clock, reactor): 1 = default, 2 = double,
+        -- 3 = triple. The ring and the window grow together and the window
+        -- keeps its anchor at the data panel, growing toward the screen centre,
+        -- so it never pushes into the panel. Anything stacked below a dial is
+        -- re-centred on the dial's axis. Mind the screen height when stacking
+        -- large dials.
         satellites = {
-            clock    = { side = 'right' },
+            clock    = { side = 'right', size = 2 },
             calendar = { side = 'left' },
             reactor  = { side = 'right', below = 'clock' },
             missions = { side = 'left',  below = 'calendar' },

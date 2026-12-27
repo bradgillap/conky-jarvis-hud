@@ -657,7 +657,7 @@ local function draw_clock(cr, block, width)
     local cx, cy = width / 2, block.center_y
     local now = os.date('*t')
 
-    local glow = cairo_pattern_create_radial(cx, cy, 0, cx, cy, clock.hour_radius + 24)
+    local glow = cairo_pattern_create_radial(cx, cy, 0, cx, cy, clock.hour_radius + clock.glow_pad)
     cairo_pattern_add_color_stop_rgba(glow, 0, rgba('accent', 0.16))
     cairo_pattern_add_color_stop_rgba(glow, 1, rgba('accent', 0))
     cairo_set_source(cr, glow)
@@ -694,12 +694,12 @@ local function draw_clock(cr, block, width)
     local hour12 = now.hour % 12
     if hour12 == 0 then hour12 = 12 end
     local time = ('%d:%02d'):format(hour12, now.min)
-    text_centered(cr, time, cx, cy - 6, clock.time_size, 'text', 1)
+    text_centered(cr, time, cx, cy + clock.time_offset, clock.time_size, 'text', 1)
     select_display_font(cr, clock.time_size)
     local right = cx + text_extents(cr, time).x_advance / 2
-    text_left(cr, os.date('%p'), right + 8, cy - 6, clock.seconds_size, 'muted', 1)
-    text_centered(cr, ('%02d'):format(now.sec), cx, cy + 24, clock.seconds_size, 'muted', 1)
-    text_centered(cr, os.date('%a %d %b %Y'):upper(), cx, cy + clock.date_offset, 9, 'muted', 1)
+    text_left(cr, os.date('%p'), right + 8 * clock.size, cy + clock.time_offset, clock.seconds_size, 'muted', 1)
+    text_centered(cr, ('%02d'):format(now.sec), cx, cy + clock.seconds_offset, clock.seconds_size, 'muted', 1)
+    text_centered(cr, os.date('%a %d %b %Y'):upper(), cx, cy + clock.date_offset, clock.date_size, 'muted', 1)
 end
 
 -- Arc reactor: the machine's heart. A glowing core that shows the CPU load and
@@ -718,7 +718,7 @@ local function draw_reactor(cr, block, width)
 
     -- core glow: brighter and pulsing faster with load
     local pulse = 0.5 + 0.5 * math.sin(seconds * (2 + 6 * load))
-    local glow = cairo_pattern_create_radial(cx, cy, 0, cx, cy, r.core + 40)
+    local glow = cairo_pattern_create_radial(cx, cy, 0, cx, cy, r.core + r.glow_pad)
     cairo_pattern_add_color_stop_rgba(glow, 0, rgba('accent', 0.40 + 0.35 * load + 0.15 * pulse))
     cairo_pattern_add_color_stop_rgba(glow, 0.45, rgba('accent', 0.14 + 0.25 * load))
     cairo_pattern_add_color_stop_rgba(glow, 1, rgba('accent', 0))
@@ -787,11 +787,11 @@ local function draw_reactor(cr, block, width)
     set_color(cr, 'accent', 0.10)
     cairo_fill_preserve(cr)
     stroke(cr, 2, 'accent', 0.85)
-    cairo_arc(cr, cx, cy, r.core - 7, 0, 2 * math.pi)
+    cairo_arc(cr, cx, cy, r.core - r.core_inset, 0, 2 * math.pi)
     stroke(cr, 1, 'accent', 0.45)
-    text_centered(cr, ('%d'):format(cpu), cx, cy - 3, r.value_size, 'text', 1)
-    text_centered(cr, 'CPU', cx, cy + 15, 8, 'muted', 1)
-    text_centered(cr, 'A R C   R E A C T O R', cx, block.caption_y, 9, 'accent', 0.9)
+    text_centered(cr, ('%d'):format(cpu), cx, cy + r.value_offset, r.value_size, 'text', 1)
+    text_centered(cr, 'CPU', cx, cy + r.label_offset, 8 * r.size, 'muted', 1)
+    text_centered(cr, 'A R C   R E A C T O R', cx, block.caption_y, r.caption_size, 'accent', 0.9)
 end
 
 local function draw_hexgauge(cr, block, value)

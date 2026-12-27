@@ -154,7 +154,17 @@ else
     fi
 fi
 
-# 8. Monitors (config.placement.monitors): every named Xinerama head exists.
+# 8. Satellite dial sizes (config.placement.satellites.<name>.size): integers >= 1.
+SIZE_OK=1
+for SIZE in $(sed -n "/^ *satellites = {/,/^ *},/p" "$CONFIG" | sed -n "s/.*size *= *\([0-9]*\).*/\1/p"); do
+    if [ -z "$SIZE" ] || [ "$SIZE" -lt 1 ] 2>/dev/null; then
+        fail "satellite size $SIZE" "must be an integer >= 1 (1 = default, 2 = double, 3 = triple)"
+        SIZE_OK=0
+    fi
+done
+[ "$SIZE_OK" -eq 1 ] && pass "satellite sizes"
+
+# 9. Monitors (config.placement.monitors): every named Xinerama head exists.
 HEADS=$(xrandr --listmonitors 2>/dev/null | awk '/^Monitors:/{print $2}')
 MONITORS=$(sed -n "s/^ *monitors *= *{\([^}]*\)}.*/\1/p" "$CONFIG" | tr -d ' ' | tr ',' ' ')
 if [ -z "$MONITORS" ]; then

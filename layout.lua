@@ -70,35 +70,71 @@ function M.window_pitch(pitch)
     return size and metrics.stretch[size].size or metrics.row
 end
 
+-- Dial satellites scale with config.placement.satellites.<name>.size: every
+-- number token and every radius list multiplies by it (1 = default, 2 = double,
+-- 3 = triple), so the ring and the window grow together. The window keeps its
+-- anchor at the data panel and grows toward the screen centre, and anything
+-- stacked below a dial is re-centred on its axis (see M.placement).
+local function satellite_size(name)
+    local satellites = config.placement and config.placement.satellites or {}
+    return math.max(1, math.floor(tonumber(satellites[name] and satellites[name].size) or 1))
+end
+
+local function scaled(tokens, size)
+    local out = {}
+    for key, value in pairs(tokens) do
+        if type(value) == 'table' then
+            local list = {}
+            for i, item in ipairs(value) do list[i] = item * size end
+            out[key] = list
+        elseif type(value) == 'number' then
+            out[key] = value * size
+        else
+            out[key] = value
+        end
+    end
+    out.size = size
+    return out
+end
+
 -- Clock block: rings only, the digits and date are drawn inside them by
 -- hud.lua. The block is whole text rows tall.
-M.clock = {
-    outer = 112,          -- tick ring, outer radius
+M.clock = scaled({
+    outer = 112,           -- tick ring, outer radius
     tick_inner = 104,
     minute_radius = 90,
     hour_radius = 74,
     time_size = 30,
+    time_offset = -6,      -- digits sit this far above the centre
     seconds_size = 12,
-    date_offset = 46,
+    seconds_offset = 24,   -- the seconds sit this far below the digits
+    date_size = 9,
+    date_offset = 46,      -- the date line's distance below the centre
+    glow_pad = 24,         -- the glow reaches this far past the hour ring
     pad = 8,               -- clear space around the tick ring
-}
+}, satellite_size('clock'))
 
 -- Arc reactor block (the reactor satellite): an outer tick ring lit by memory,
 -- three progress arcs (CPU, GPU, RAM), ten rotating paddles lit by thread
 -- groups around a glowing core that shows the CPU load. The ring is whole text
 -- rows tall; a caption zone under it names the reactor.
-M.reactor = {
+M.reactor = scaled({
     outer = 112,           -- tick ring, outer radius
     tick_inner = 104,
     rings = { 96, 89, 82 },  -- progress arcs: CPU, GPU, RAM (outermost first)
     paddle_outer = 76,
     paddle_inner = 44,
-    paddles = 10,
     core = 30,             -- the glowing centre
+    core_inset = 7,        -- the inner core ring sits this far inside it
     value_size = 22,       -- Cairo pixels for the core number
+    value_offset = -3,     -- the number sits this far above the centre
+    label_offset = 15,     -- the CPU label sits this far below the number
+    caption_size = 9,
     caption_zone = 26,     -- room under the ring for the caption
+    glow_pad = 40,         -- the glow reaches this far past the core
     pad = 8,
-}
+}, satellite_size('reactor'))
+M.reactor.paddles = 10     -- paddle count: never scaled
 
 -- Hexagonal ring gauge: a pointy-top hexagon on the left of its three rows with
 -- text rows to its right.
@@ -277,7 +313,7 @@ M.panels = {
     },
     clock = {
         name = 'clock',
-        width = 260,
+        width = 260 * M.clock.size,
         clock = true,
         chrome = false,      -- the ring alone: no honeycomb fill, no brackets
         cards = {},
@@ -297,7 +333,7 @@ M.panels = {
     },
     reactor = {
         name = 'reactor',
-        width = 260,
+        width = 260 * M.reactor.size,
         reactor = true,
         chrome = false,      -- the ring alone
         cards = {},
@@ -341,11 +377,14 @@ function M.placement(name)
     local satellite = settings.satellites[name] or {}
     local side = satellite.side or 'left'
     local gap_y = settings.top_gap
+    local gap_x = settings.edge_gap + window_width(M.panels[side]) + settings.satellite_gap
     if satellite.below and theme.enabled(satellite.below) then
         local above = M.placement(satellite.below)
         gap_y = above.gap_y + M.resolve(M.panels[satellite.below]).height + settings.satellite_gap
+        -- stay on the axis of the panel stacked below: with a size-2 clock the
+        -- reactor keeps its centre instead of holding the old fixed column
+        gap_x = above.gap_x + (window_width(M.panels[satellite.below]) - window_width(spec)) / 2
     end
-    local gap_x = settings.edge_gap + window_width(M.panels[side]) + settings.satellite_gap
     return { alignment = 'top_' .. side, gap_x = gap_x, gap_y = gap_y }
 end
 
