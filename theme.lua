@@ -1,12 +1,15 @@
 -- theme.lua — shared settings, colours, fonts and measured row facts for the
--- conky windows in this directory.
+-- conky windows in this directory, plus the loaders for the two user files:
+-- config.lua (this machine: drives, sensors, placement) and keys.lua (secrets).
+--
 -- Machine: AMD Ryzen 9 7950X, RTX 3080 Ti, Debian 13, GNOME Wayland + XWayland
 -- Wallpaper: the-iron-man-chronicles-71-2560x1440.jpg — Iron Man is centred, so
--- the HUD is two data panels (conky-left.conf, conky-right.conf) with the clock
--- and calendar as satellites beside them (conky-clock.conf, conky-calendar.conf),
--- all drawn on every monitor by scripts/start-panels.sh.
+-- the HUD is two data panels (conky-left.conf, conky-right.conf) with the
+-- clock, calendar, reactor and missions cards as satellites beside them, all
+-- drawn on every monitor by scripts/start-panels.sh.
 --
--- Retheming: change only the COLORS table here. Changing fonts means re-running
+-- Retheming: change only the COLORS table here. Setting up a new machine:
+-- change only config.lua. Changing fonts means re-running
 -- scripts/measure-rows.sh and updating theme.row_metrics. Panel files are
 -- content only and take every setting from theme.panel(); scripts/hud.lua reads
 -- the same colours and fonts. Design summary: .roo/skills/hud-ui-language/SKILL.md
@@ -35,10 +38,57 @@ function theme.load_optional(name)
     file:close()
     local ok, module = pcall(dofile, path)
     if not ok then
-        io.stderr:write('theme.lua: ' .. name .. ' failed to load: ' .. tostring(module) .. '\n')
+        io.stderr:write('conky: theme.lua: ' .. name .. ' failed to load: ' .. tostring(module) .. '\n')
+        return {}
+    end
+    if type(module) ~= 'table' then
+        io.stderr:write('conky: theme.lua: ' .. name .. ' must return a table\n')
         return {}
     end
     return module
+end
+
+-- Returns the table if it is one, else {} — a user file may omit anything.
+local function table_or_empty(value)
+    return type(value) == 'table' and value or {}
+end
+
+-- THIS MACHINE: config.lua (see the file for every option). A missing or
+-- broken file leaves the defaults below, so the HUD still comes up.
+local DEFAULTS = {
+    panels = {},
+    placement = { monitors = nil, top_gap = 50, edge_gap = 40, satellite_gap = 40, satellites = {} },
+    drives = {},
+    network = {},
+    sensors = { thermals = {} },
+    thresholds = { warn = 70, critical = 85, warn_percent = 80, critical_percent = 92, cpu_load = 85 },
+    processes = 3,
+    cpu_threads = nil,        -- nil = nproc
+    services = {},
+}
+local user = table_or_empty(theme.load_optional('config.lua'))
+theme.config = {}
+for key, value in pairs(user) do
+    theme.config[key] = value            -- keep every user key, defaults only fill gaps
+end
+for section, default in pairs(DEFAULTS) do
+    if theme.config[section] == nil then
+        theme.config[section] = default
+    elseif type(default) == 'table' then
+        theme.config[section] = table_or_empty(theme.config[section])
+        for key, item in pairs(default) do
+            if theme.config[section][key] == nil then
+                theme.config[section][key] = item
+            end
+        end
+    end
+end
+theme.thresholds = table_or_empty(theme.config.thresholds)
+
+-- True when config.lua keeps a window switched on (missing entry = off).
+function theme.enabled(name)
+    local setting = theme.config.panels[name]
+    return setting == true or (setting == nil and (name == 'left' or name == 'right'))
 end
 
 -- COLORS — sampled from the Iron Man wallpaper.
@@ -104,14 +154,24 @@ function theme.icon(codepoint)
     return '${color1}' .. utf8.char(codepoint) .. '${color} '
 end
 
+-- Degrees coloured by the reading, for conky variables evaluated in the panel
+-- text (scripts/hud.lua does the same in Lua for its own readings).
+-- variable is a complete conky variable such as '${hwmon k10temp temp 1}'.
+function theme.temperature(variable)
+    local t = theme.thresholds
+    return '${if_match ' .. variable .. ' >= ' .. t.critical .. '}${color6}${else}${if_match ' .. variable
+        .. ' >= ' .. t.warn .. '}${color4}${else}${color}${endif}${endif}' .. variable .. 'C${color}'
+end
+
 -- Optional API keys live in keys.lua (see keys.example.lua); absent = none.
 theme.keys = theme.load_optional('keys.lua')
 
--- Complete conky.config for one panel at the given screen edge. draw_hook names
--- the conky_<draw_hook>() function in scripts/hud.lua that paints the panel and
--- becomes the window title, so scripts/preview.sh can tell windows apart.
--- width defaults to PANEL_WIDTH; the clock and calendar satellites are narrower.
-function theme.panel(alignment, gap_x, draw_hook, width)
+-- Complete conky.config for one panel. placement is { alignment, gap_x, gap_y }
+-- from layout.placement(); draw_hook names the conky_<draw_hook>() function in
+-- scripts/hud.lua that paints the panel and becomes the window title, so
+-- scripts/preview.sh can tell windows apart. width defaults to PANEL_WIDTH;
+-- the satellites are narrower.
+function theme.panel(placement, draw_hook, width)
     return {
 
         -- OUTPUT TARGET -----------------------------------------------------
@@ -137,9 +197,9 @@ function theme.panel(alignment, gap_x, draw_hook, width)
         -- PANEL_WIDTH is also layout.lua's grid width. CONKY_HEAD selects the
         -- monitor (Xinerama head index: 0 = primary DP-4, 1 = DP-3 here) so
         -- scripts/start-panels.sh can put the HUD on every screen.
-        alignment = alignment,
-        gap_x = gap_x,
-        gap_y = 50,
+        alignment = placement.alignment,
+        gap_x = placement.gap_x,
+        gap_y = placement.gap_y,
         xinerama_head = tonumber(os.getenv('CONKY_HEAD') or '0'),
         minimum_width = width or PANEL_WIDTH,
         maximum_width = width or PANEL_WIDTH,
@@ -154,8 +214,8 @@ function theme.panel(alignment, gap_x, draw_hook, width)
         no_buffers = true,
         temperature_unit = 'celsius',
         -- Note: conky 1.22 has no fs_update_interval; fs_* values refresh on
-        -- every update. /mnt/nas is a soft CIFS mount that can stall when
-        -- offline, so keep the NAS lines grouped for quick removal.
+        -- every update. Network mounts are wrapped in if_mounted (see
+        -- config.lua drives) so an offline NAS is never polled.
 
         -- CAIRO GRAPHICS ----------------------------------------------------
         -- Scripts loaded here run in their own Lua state; they read geometry

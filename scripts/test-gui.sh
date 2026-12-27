@@ -2,7 +2,7 @@
 # Rendering smoke test inside Xvfb: every panel must stay alive and stay quiet.
 set -eu
 
-PANELS="conky-left.conf conky-right.conf conky-clock.conf conky-calendar.conf"
+PANELS=$(scripts/panel-list.sh)   # the windows config.lua enables
 WARNLIST=tests/known-warnings.txt
 CLEAN=$(mktemp /tmp/conky-gui-warnings.XXXXXX)
 trap 'rm -f "$CLEAN"' EXIT

@@ -4,7 +4,7 @@
 # ordinary table by then, so assigning its fields changes the live settings.
 set -eu
 
-PANELS="conky-left.conf conky-right.conf conky-clock.conf conky-calendar.conf"
+PANELS=$(scripts/panel-list.sh)   # the windows config.lua enables
 WARNLIST=tests/known-warnings.txt
 CLEAN=$(mktemp /tmp/conky-console-warnings.XXXXXX)
 trap 'rm -f "$CLEAN"' EXIT

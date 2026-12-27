@@ -32,7 +32,7 @@ if [ -z "$TINT" ]; then
     echo '[FAIL] preview — own_window_argb_value not found in theme.lua'
     exit 1
 fi
-PANELS=$(ls conky-*.conf)
+PANELS=$(scripts/panel-list.sh)   # the windows config.lua enables
 WARNCLEAN=$(mktemp /tmp/conky-preview-warnings.XXXXXX)
 WORK=$(mktemp -d /tmp/conky-preview.XXXXXX)
 trap 'rm -rf "$WORK" "$WARNCLEAN"' EXIT

@@ -15,9 +15,16 @@
 -- pitch, where the next row's text lands, and the window pitch, which conky
 -- adds to the window height. The first positions everything; the second is
 -- what scripts/hud.lua checks the real window against.
+--
+-- CONFIG. The panel specs are built from config.lua: the STORAGE meters follow
+-- config.drives, the THERMALS rows follow config.sensors.thermals, the process
+-- lists follow config.processes, and M.placement() turns config.placement into
+-- each window's alignment and gaps. M.panel(name) is the one call a panel file
+-- makes for its conky.config.
 
 local directory = debug.getinfo(1, 'S').source:match('^@(.*/)')
 local theme = dofile(directory .. 'theme.lua')
+local config = theme.config
 local metrics = theme.row_metrics
 
 local M = {}
@@ -36,7 +43,7 @@ M.title_center = 17       -- y of the title text centre within the zone
 M.title_underline = 28    -- y of the underline within the zone
 M.title_inset = 12        -- title text starts this far in; a bullet fills the gap
 M.card_gap = 76           -- blank row before every card; frame-to-frame gap is
-                          -- card_gap - title_zone - frame_pad_bottom
+                           -- card_gap - title_zone - frame_pad_bottom
 
 -- Row pitches in drawn pixels. 'text' rows are plain rows; 'air' rows hold
 -- icons or a label that sits above a bar; 'bar' rows hold a meter bar.
@@ -66,7 +73,7 @@ end
 -- Clock block: rings only, the digits and date are drawn inside them by
 -- hud.lua. The block is whole text rows tall.
 M.clock = {
-    tick_outer = 112,
+    outer = 112,          -- tick ring, outer radius
     tick_inner = 104,
     minute_radius = 90,
     hour_radius = 74,
@@ -74,6 +81,23 @@ M.clock = {
     seconds_size = 12,
     date_offset = 46,
     pad = 8,               -- clear space around the tick ring
+}
+
+-- Arc reactor block (the reactor satellite): an outer tick ring lit by memory,
+-- three progress arcs (CPU, GPU, RAM), ten rotating paddles lit by thread
+-- groups around a glowing core that shows the CPU load. The ring is whole text
+-- rows tall; a caption zone under it names the reactor.
+M.reactor = {
+    outer = 112,           -- tick ring, outer radius
+    tick_inner = 104,
+    rings = { 96, 89, 82 },  -- progress arcs: CPU, GPU, RAM (outermost first)
+    paddle_outer = 76,
+    paddle_inner = 44,
+    paddles = 10,
+    core = 30,             -- the glowing centre
+    value_size = 22,       -- Cairo pixels for the core number
+    caption_zone = 26,     -- room under the ring for the caption
+    pad = 8,
 }
 
 -- Hexagonal ring gauge: a pointy-top hexagon on the left of its three rows with
@@ -89,15 +113,28 @@ M.hexgauge = {
 M.meter = { blocks = 34, block_width = 8, gap = 2, height = 12, top = 8 }
 M.row_bar = { x = 200, blocks = 26, block_width = 4, gap = 2, height = 10 }
 
--- Block kinds and their rows, each named by its pitch. 'lines', 'thermals' and
--- 'heartbeats' take their pitch from the block spec ('text' unless set) and
--- their row count from `count`, `sources` or the number of Uptime Kuma monitors.
+-- MISSIONS card (Vikunja): one row per task, a priority bullet drawn by hud.lua
+-- to the left of the text, so the rows start M.tasks.inset further in. The
+-- row count is known after M.configure() fetched the feed.
+M.tasks = { max_rows = 6, rows = 0, items = {}, summary = {}, configured = false, inset = 18 }
+
+-- Block kinds and their rows, each named by its pitch. 'lines', 'thermals',
+-- 'heartbeats' and 'tasks' take their pitch from the block spec ('text' unless
+-- set) and their row count from `count`, `sources`, the number of Uptime Kuma
+-- monitors or the number of fetched tasks.
 local BLOCK_PITCHES = {
     hexgauge = { 'air', 'air', 'air' },
     meter = { 'air', 'bar' },
     sparkline = { 'text', 'text' },
     ribbon = { 'text', 'text', 'text' },
     equalizer = { 'text', 'text' },
+}
+
+-- Extra left inset of a block's text rows, beyond the margin: hex gauge rows
+-- start beside the gauge, task rows leave room for the priority bullet.
+local BLOCK_INSETS = {
+    hexgauge = M.hexgauge.text_offset,
+    tasks = M.tasks.inset,
 }
 
 local function repeated(count, value)
@@ -111,9 +148,11 @@ local function pitch_of(name)
 end
 
 -- Returns the drawn pitches of a block's rows; empty when the block has nothing
--- to show (no monitors).
+-- to show (no monitors, no tasks) or while its `when` predicate is false. A
+-- card whose blocks are all empty is dropped by M.resolve().
 local function block_pitches(block_spec)
     local kind = block_spec.kind
+    if block_spec.when and not block_spec.when() then return {} end
     if kind == 'lines' then
         return repeated(block_spec.count, pitch_of(block_spec.pitch or 'text'))
     end
@@ -122,6 +161,9 @@ local function block_pitches(block_spec)
     end
     if kind == 'heartbeats' then
         return repeated(M.uptime_kuma.rows, pitch_of(block_spec.pitch or 'text'))
+    end
+    if kind == 'tasks' then
+        return repeated(M.tasks.rows, pitch_of(block_spec.pitch or 'text'))
     end
     local names = assert(BLOCK_PITCHES[kind], 'unknown block kind ' .. tostring(kind))
     local pitches = {}
@@ -134,19 +176,51 @@ end
 -- Rows of a block that carry panel text (the rest are drawn by hud.lua).
 local function block_text_rows(block_spec)
     local kind = block_spec.kind
-    if kind == 'lines' or kind == 'thermals' or kind == 'heartbeats' then
+    if kind == 'lines' or kind == 'thermals' or kind == 'heartbeats' or kind == 'tasks' then
         return #block_pitches(block_spec)
     end
     return ({ hexgauge = 3, meter = 1 })[kind] or 0
 end
 
--- Panel structures. Card titles are drawn by hud.lua in the display font; each
--- card is a gap row, a title zone and its blocks; `pitch = 'air'` marks rows
--- with icons or a label above a bar. The clock and calendar are satellites:
--- narrow windows beside the data panels, nearer the middle of the screen.
+-- Panel structures, built from config.lua. Card titles are drawn by hud.lua in
+-- the display font; each card is a gap row, a title zone and its blocks;
+-- `pitch = 'air'` marks rows with icons or a label above a bar. A data panel
+-- has a `side` ('left' / 'right'); the rest are satellites: narrow windows
+-- beside the data panels, nearer the middle of the screen.
+
+-- STORAGE: one meter per configured drive, then the disk I/O label and graph.
+local function storage_blocks()
+    local blocks = {}
+    for _, drive in ipairs(config.drives) do
+        table.insert(blocks, { kind = 'meter', source = 'fs ' .. drive.path })
+    end
+    table.insert(blocks, { kind = 'lines', count = 1, pitch = 'air' })
+    table.insert(blocks, { kind = 'sparkline', source = 'diskio' })
+    return blocks
+end
+
+-- THERMALS: one row per configured sensor, each with its mini bar.
+local function thermal_sensors()
+    local list = {}
+    for _, row in ipairs(config.sensors.thermals) do
+        table.insert(list, row.sensor)
+    end
+    return list
+end
+
+-- The MISSIONS card exists only while Vikunja is linked (keys.lua): without it
+-- every block is hidden, the card is dropped and the window is an empty,
+-- transparent strip. Switch the panel off in config.lua to not run it at all.
+local function missions_linked()
+    return M.tasks.configured
+end
+
+local processes = config.processes
+
 M.panels = {
     right = {
         name = 'right',
+        side = 'right',
         cards = {
             { title = 'S Y S T E M', blocks = { { kind = 'lines', count = 4, pitch = 'air' } } },
             {
@@ -157,7 +231,7 @@ M.panels = {
                     { kind = 'lines', count = 1, pitch = 'air' },
                     { kind = 'ribbon', source = 'cpu' },
                     { kind = 'lines', count = 1 },
-                    { kind = 'lines', count = 3 },
+                    { kind = 'lines', count = processes },
                 },
             },
             {
@@ -177,6 +251,7 @@ M.panels = {
     },
     left = {
         name = 'left',
+        side = 'left',
         cards = {
             {
                 title = 'M E M O R Y',
@@ -184,19 +259,10 @@ M.panels = {
                     { kind = 'hexgauge', source = 'mem' },
                     { kind = 'meter', source = 'swap' },
                     { kind = 'lines', count = 1, pitch = 'air' },
-                    { kind = 'lines', count = 3 },
+                    { kind = 'lines', count = processes },
                 },
             },
-            {
-                title = 'S T O R A G E',
-                blocks = {
-                    { kind = 'meter', source = 'fs /' },
-                    { kind = 'meter', source = 'fs /mnt/storage1' },
-                    { kind = 'meter', source = 'fs /mnt/nas' },
-                    { kind = 'lines', count = 1, pitch = 'air' },
-                    { kind = 'sparkline', source = 'diskio' },
-                },
-            },
+            { title = 'S T O R A G E', blocks = storage_blocks() },
             {
                 title = 'N E T W O R K',
                 blocks = {
@@ -205,12 +271,7 @@ M.panels = {
                     { kind = 'lines', count = 2, pitch = 'air' },
                 },
             },
-            {
-                title = 'T H E R M A L S',
-                blocks = {
-                    { kind = 'thermals', pitch = 'air', sources = { 'tctl', 'gpu', 'nvme0', 'nvme1' } },
-                },
-            },
+            { title = 'T H E R M A L S', blocks = { { kind = 'thermals', pitch = 'air', sources = thermal_sensors() } } },
             { title = 'I N F O', blocks = { { kind = 'lines', count = 3, pitch = 'air' } } },
         },
     },
@@ -234,12 +295,98 @@ M.panels = {
             },
         },
     },
+    reactor = {
+        name = 'reactor',
+        width = 260,
+        reactor = true,
+        chrome = false,      -- the ring alone
+        cards = {},
+        -- The dial reads these histories but has no block that names them, so
+        -- the panel lists them itself: hud.lua samples them every update.
+        sources = { 'cpu', 'gpu', 'mem' },
+    },
+    -- A summary line, up to max_rows tasks, and a meter of today's completed
+    -- tasks (the meter's source is the Lua-side task feed).
+    missions = {
+        name = 'missions',
+        width = 300,
+        cards = {
+            {
+                title = 'M I S S I O N S',
+                blocks = {
+                    { kind = 'lines', count = 1, pitch = 'air', when = missions_linked },
+                    { kind = 'tasks', pitch = 'air' },
+                    { kind = 'meter', source = 'tasks', when = missions_linked },
+                },
+            },
+        },
+    },
 }
 
--- Uptime Kuma -----------------------------------------------------------------
--- The MONITORS card has one row per monitor, so its height must be known when
--- the panel is laid out. The public status page lists the monitors; the
--- services table (theme.keys) names the instance and optionally one group to
+-- Placement -------------------------------------------------------------------
+-- Where a window sits: { alignment, gap_x, gap_y } — what theme.panel() takes.
+-- A data panel hugs its screen edge; a satellite sits beside a data panel on
+-- its configured side, or under the satellite it is stacked below.
+
+local function window_width(spec)
+    return (spec.width or M.panel_width) + M.window_extra
+end
+
+function M.placement(name)
+    local spec = assert(M.panels[name], 'no panel named ' .. tostring(name))
+    local settings = config.placement
+    if spec.side then
+        return { alignment = 'top_' .. spec.side, gap_x = settings.edge_gap, gap_y = settings.top_gap }
+    end
+    local satellite = settings.satellites[name] or {}
+    local side = satellite.side or 'left'
+    local gap_y = settings.top_gap
+    if satellite.below and theme.enabled(satellite.below) then
+        local above = M.placement(satellite.below)
+        gap_y = above.gap_y + M.resolve(M.panels[satellite.below]).height + settings.satellite_gap
+    end
+    local gap_x = settings.edge_gap + window_width(M.panels[side]) + settings.satellite_gap
+    return { alignment = 'top_' .. side, gap_x = gap_x, gap_y = gap_y }
+end
+
+-- The complete conky.config of a panel: conky.config = layout.panel('clock')
+function M.panel(name)
+    M.configure(theme.keys)
+    local spec = assert(M.panels[name], 'no panel named ' .. tostring(name))
+    return theme.panel(M.placement(name), name, spec.width)
+end
+
+-- Network ---------------------------------------------------------------------
+-- The interface every network reading uses: config.network.interface, or the
+-- port that owns the default route (/proc/net/route). Resolved once per state.
+local interface
+
+function M.interface()
+    if interface == nil then
+        interface = config.network.interface
+        if interface == nil then
+            interface = 'lo'
+            local routes = io.open('/proc/net/route')
+            if routes then
+                for line in routes:lines() do
+                    local device = line:match('^(%S+)%s+00000000%s')
+                    if device then interface = device end
+                end
+                routes:close()
+            end
+        end
+    end
+    return interface
+end
+
+-- Services --------------------------------------------------------------------
+-- Feeds whose row counts shape a panel are fetched once per Lua state before
+-- any text is placed (M.configure). scripts/tasks.sh caches the Vikunja feed
+-- for a minute, so every panel file and hud.lua share one request.
+
+-- Uptime Kuma: the MONITORS card has one row per monitor, so its height must be
+-- known when the panel is laid out. The public status page lists the monitors;
+-- the services table (theme.keys) names the instance and optionally one group to
 -- show. Without a URL, or when the page cannot be fetched, the card is hidden.
 M.uptime_kuma = { max_rows = 7, rows = 0, monitors = {} }
 
@@ -279,7 +426,45 @@ function M.uptime_kuma_urls(services)
     return base .. '/api/status-page/' .. slug, base .. '/api/status-page/heartbeat/' .. slug
 end
 
+-- Vikunja: scripts/tasks.sh prints a summary line then one line per task, all
+-- tab-separated (the script replaces tabs and newlines inside titles):
+--   open  due_today  late  due_total  done_today
+--   index  title  priority  due_epoch  state      (state: late|today|soon|none)
+function M.parse_tasks(output)
+    local summary = { open = 0, due_today = 0, late = 0, due_total = 0, done_today = 0 }
+    local items = {}
+    local first = true
+    for line in output:gmatch('[^\n]+') do
+        local fields = {}
+        for field in (line .. '\t'):gmatch('(.-)\t') do
+            fields[#fields + 1] = field
+        end
+        if first then
+            first = false
+            summary.open = tonumber(fields[1]) or 0
+            summary.due_today = tonumber(fields[2]) or 0
+            summary.late = tonumber(fields[3]) or 0
+            summary.due_total = tonumber(fields[4]) or 0
+            summary.done_today = tonumber(fields[5]) or 0
+        else
+            table.insert(items, {
+                index = fields[1] or '',
+                title = fields[2] or '',
+                priority = tonumber(fields[3]) or 0,
+                due = tonumber(fields[4]) or 0,
+                state = fields[5] or 'none',
+            })
+        end
+    end
+    return summary, items
+end
+
+local configured
+
+-- Reads the feeds once per Lua state. services is theme.keys.
 function M.configure(services)
+    if configured then return end
+    configured = true
     M.services = services or {}
     M.uptime_kuma.rows = 0
     M.uptime_kuma.monitors = {}
@@ -288,6 +473,15 @@ function M.configure(services)
         M.uptime_kuma.monitors = M.parse_status_page(shell("curl -s -m 10 '" .. page_url .. "'"),
             M.services.uptime_kuma_group)
         M.uptime_kuma.rows = math.min(#M.uptime_kuma.monitors, M.uptime_kuma.max_rows)
+    end
+    local missions = config.services.missions or {}
+    M.tasks.max_rows = missions.max_rows or M.tasks.max_rows
+    M.tasks.rows, M.tasks.items = 0, {}
+    M.tasks.configured = M.services.vikunja_url ~= nil and M.services.vikunja_token ~= nil
+    if M.tasks.configured then
+        local output = shell("'" .. directory .. "scripts/tasks.sh'")
+        M.tasks.summary, M.tasks.items = M.parse_tasks(output)
+        M.tasks.rows = math.min(#M.tasks.items, M.tasks.max_rows)
     end
 end
 
@@ -301,8 +495,9 @@ end
 function M.resolve(spec)
     local resolved = {
         name = spec.name,
-        window_width = (spec.width or M.panel_width) + M.window_extra,
+        window_width = window_width(spec),
         chrome = spec.chrome ~= false,
+        sources = spec.sources,
         rows = {},
         cards = {},
     }
@@ -327,18 +522,29 @@ function M.resolve(spec)
         block.pitches = pitches
         block.height = bottom - block.y
         block.text_rows = block_text_rows(block_spec)
+        block.inset = M.margin + (block_spec.inset or BLOCK_INSETS[block.kind] or 0)
         block.row_tops = { block.y }
         for i = 2, #pitches do
             block.row_tops[i] = block.row_tops[i - 1] + pitches[i - 1]
         end
     end
 
-    if spec.clock then
-        local rows = math.ceil(2 * (M.clock.tick_outer + M.clock.pad) / M.line_height)
-        local height = rows * M.line_height
-        resolved.clock = { y = 0, height = height, center_y = height / 2 }
-        add_rows(repeated(rows, M.pitch.text))
+    -- A dial satellite (clock, reactor) is a round drawing on a block of whole
+    -- text rows: resolved.<kind> = { y, height, center_y, caption_y }.
+    local function add_dial(kind, tokens)
+        local diameter = 2 * (tokens.outer + tokens.pad)
+        local height = math.ceil((diameter + (tokens.caption_zone or 0)) / M.line_height) * M.line_height
+        resolved[kind] = {
+            y = 0,
+            height = height,
+            center_y = diameter / 2,
+            caption_y = diameter + (tokens.caption_zone or 0) / 2,
+        }
+        add_rows(repeated(height / M.line_height, M.pitch.text))
     end
+
+    if spec.clock then add_dial('clock', M.clock) end
+    if spec.reactor then add_dial('reactor', M.reactor) end
     for _, card_spec in ipairs(spec.cards or {}) do
         local planned = {}
         for _, block_spec in ipairs(card_spec.blocks) do
@@ -390,10 +596,10 @@ function M.new_text(resolved)
             return assert(lines[cursor], card.title .. ': not enough text lines')
         end
         for _, block in ipairs(card.blocks) do
-            -- hex gauge rows start beside the gauge; every row starts at the margin
-            local inset = M.margin + (block.kind == 'hexgauge' and M.hexgauge.text_offset or 0)
+            -- gauge and task rows start further in (block.inset); every row
+            -- starts at the margin
             for i = 1, block.text_rows do
-                put(block.row + i - 1, ('${goto %d}%s'):format(inset, next_line()))
+                put(block.row + i - 1, ('${goto %d}%s'):format(block.inset, next_line()))
             end
         end
         assert(cursor == #lines, card.title .. ': ' .. (#lines - cursor) .. ' unused text lines')
@@ -405,7 +611,8 @@ function M.new_text(resolved)
         for i, row in ipairs(resolved.rows) do
             out[i] = (texts[i] or '') .. M.stretch(row.pitch)
         end
-        -- conky drops a last line that is empty and unterminated
+        -- conky drops a last line that is empty and unterminated, and a
+        -- lua_parse that ends the buffer loses the character after it
         return table.concat(out, '\n') .. '\n'
     end
 
